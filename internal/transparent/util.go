@@ -8,20 +8,20 @@ import (
 // normalizeCIDR trims and validates an IPv4 address/CIDR, appending /32 to a
 // bare address. Returns "" if it isn't a valid IPv4 address or prefix.
 func normalizeCIDR(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.HasPrefix(s, "#") {
-		return ""
-	}
-	if !strings.Contains(s, "/") {
-		if addr, err := netip.ParseAddr(s); err == nil && addr.Is4() {
-			return s + "/32"
-		}
-		return ""
-	}
-	if p, err := netip.ParsePrefix(s); err == nil && p.Addr().Is4() {
+	if p, ok := ParseIPv4Prefix(s); ok {
 		return p.String()
 	}
 	return ""
+}
+
+// ParseIPv4Prefix accepts the same prefix and bare-address notation as the firewall.
+func ParseIPv4Prefix(s string) (netip.Prefix, bool) {
+	s = strings.TrimSpace(s)
+	if a, err := netip.ParseAddr(s); err == nil && a.Is4() {
+		return netip.PrefixFrom(a, 32), true
+	}
+	p, err := netip.ParsePrefix(s)
+	return p, err == nil && p.Addr().Is4()
 }
 
 func dedup(in []string) []string {

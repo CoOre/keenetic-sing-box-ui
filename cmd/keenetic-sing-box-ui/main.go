@@ -268,6 +268,7 @@ func runServer(args []string) int {
 		}
 	}
 	clashAddr, clashSecret := resolveClash(paths.SingBoxConfig, uiCfg.ClashSecret)
+	firewall := &transparent.Engine{Runner: cmdrun.OS{}, Log: logger, Bin: selfPath()}
 	deps := &api.Deps{
 		Paths:       paths,
 		Detector:    system.NewDetector(paths),
@@ -282,7 +283,7 @@ func runServer(args []string) int {
 		ClashSecret: clashSecret,
 		Servers:     servers.NewStore(filepath.Join(filepath.Dir(*cfgPath), "servers.json")),
 		Settings:    settings.NewStore(filepath.Join(filepath.Dir(*cfgPath), "singbox-settings.json")),
-		Firewall:    &transparent.Engine{Runner: cmdrun.OS{}, Log: logger, Bin: selfPath()},
+		Firewall:    firewall,
 		Lists:       lists.NewStore(filepath.Join(filepath.Dir(*cfgPath), "lists.json")),
 		Subs:        subs.NewStore(filepath.Join(filepath.Dir(*cfgPath), "subs.json")),
 	}
@@ -304,15 +305,16 @@ func runServer(args []string) int {
 	// No auto-restart of sing-box — lists are applied at the next manual
 	// "Apply & Restart" click. Auto-restart was too heavy for the router's RAM.
 	deps.ListRunner = &lists.Runner{
-		Store: deps.Lists,
-		Log:   logger,
+		BackgroundLock: &deps.ConfigMu,
+		Store:          deps.Lists,
+		Log:            logger,
 	}
 	go deps.ListRunner.Start()
 	// Route resolver: keeps the transparent route ipset current with the live
 	// IPs of the proxied domains (redirect mode). Started below once we have a
 	// cancellable context; constructed here so handlers can trigger Refresh.
 	deps.Resolver = &resolve.Resolver{
-		Engine:   deps.Firewall,
+		Engine:   firewall,
 		Settings: deps.Settings,
 		Lists:    deps.Lists,
 		Log:      logger,
@@ -321,25 +323,27 @@ func runServer(args []string) int {
 	// the background (badge in the UI); installs automatically only when the
 	// per-component settings toggles are on.
 	deps.Update = &update.Manager{
-		SingBoxGH:  deps.Github,
-		UIGH:       singbox.NewGithubUI(selfPath()),
-		Service:    deps.Service,
-		Settings:   deps.Settings,
-		Runner:     cmdrun.OS{},
-		SingBoxBin: paths.SingBoxBin,
-		UIVersion:  version,
-		UIInit:     paths.UIInit,
-		UIInitrc:   filepath.Join(paths.Opt, "etc", "initrc"),
-		Log:        logger,
+		BackgroundLock: &deps.ConfigMu,
+		SingBoxGH:      deps.Github,
+		UIGH:           singbox.NewGithubUI(selfPath()),
+		Service:        deps.Service,
+		Settings:       deps.Settings,
+		Runner:         cmdrun.OS{},
+		SingBoxBin:     paths.SingBoxBin,
+		UIVersion:      version,
+		UIInit:         paths.UIInit,
+		UIInitrc:       filepath.Join(paths.Opt, "etc", "initrc"),
+		Log:            logger,
 	}
 
 	// Subscription runner: re-fetches subscription URLs on schedule and syncs
 	// their servers; OnChanged (auto-apply) is wired by api.Register.
 	deps.SubRunner = &subs.Runner{
-		Store:       deps.Subs,
-		Servers:     deps.Servers,
-		Log:         logger,
-		ProxyClient: deps.Update.ProxiedClient,
+		BackgroundLock: &deps.ConfigMu,
+		Store:          deps.Subs,
+		Servers:        deps.Servers,
+		Log:            logger,
+		ProxyClient:    deps.Update.ProxiedClient,
 	}
 
 	// Background: auto-start sing-box if installed + watchdog to revive it.
@@ -497,6 +501,10 @@ func runWatchdog(deps *api.Deps, log *slog.Logger) {
 	}
 
 	ensureSingbox := func() {
+		if !deps.ConfigMu.TryLock() {
+			return
+		}
+		defer deps.ConfigMu.Unlock()
 		if !fileExists(deps.Paths.SingBoxBin) || !fileExists(deps.Paths.SingBoxConfig) {
 			return
 		}

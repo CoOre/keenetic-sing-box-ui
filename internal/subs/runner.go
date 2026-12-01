@@ -24,9 +24,10 @@ const fetchTimeout = 30 * time.Second
 
 // Runner fetches subscriptions on schedule and syncs their servers.
 type Runner struct {
-	Store   *Store
-	Servers *servers.Store
-	Log     *slog.Logger
+	BackgroundLock *sync.Mutex
+	Store          *Store
+	Servers        *servers.Store
+	Log            *slog.Logger
 	// ProxyClient returns a client tunnelling through the local sing-box, or
 	// nil when none is listening. Used when the direct fetch fails: provider
 	// panels are often blocked by the ISP.
@@ -77,6 +78,10 @@ func (r *Runner) Start(ctx context.Context) {
 }
 
 func (r *Runner) refreshDue(ctx context.Context) {
+	if r.BackgroundLock != nil {
+		r.BackgroundLock.Lock()
+		defer r.BackgroundLock.Unlock()
+	}
 	list, err := r.Store.List()
 	if err != nil {
 		r.log().Warn("subs: load", "err", err)

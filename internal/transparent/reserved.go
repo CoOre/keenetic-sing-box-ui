@@ -24,3 +24,6 @@ var reservedV4 = []string{
 	"240.0.0.0/4",
 	"255.255.255.255/32",
 }
+
+// ReservedIPv4 returns the built-in firewall exclusions for route previews.
+func ReservedIPv4() []string { return append([]string(nil), reservedV4...) }

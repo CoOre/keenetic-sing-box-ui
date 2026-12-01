@@ -32,6 +32,12 @@ func (s *Store) Read() ([]byte, error) {
 	return os.ReadFile(s.Path)
 }
 
+// PostCommitError reports a maintenance failure after the new file is live.
+type PostCommitError struct{ Err error }
+
+func (e *PostCommitError) Error() string { return e.Err.Error() }
+func (e *PostCommitError) Unwrap() error { return e.Err }
+
 // Write replaces the config file atomically and creates a timestamped backup
 // of the previous content. Backups beyond KeepBackup are rotated out.
 func (s *Store) Write(content []byte) (BackupInfo, error) {
@@ -57,7 +63,7 @@ func (s *Store) Write(content []byte) (BackupInfo, error) {
 	}
 
 	if err := s.rotate(); err != nil {
-		return backup, fmt.Errorf("rotate backups: %w", err)
+		return backup, &PostCommitError{fmt.Errorf("rotate backups: %w", err)}
 	}
 	return backup, nil
 }

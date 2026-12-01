@@ -36,7 +36,15 @@ import (
 	"github.com/CoOre/keenetic-sing-box-ui/internal/update"
 )
 
+type Firewall interface {
+	trace.FirewallProbe
+	Up(context.Context, transparent.Config) error
+	Clean(context.Context) error
+	DropDNSIntercept(context.Context)
+}
+
 type Deps struct {
+	ConfigMu    sync.Mutex // serializes configuration changes and activation across API and background writers
 	Paths       system.Paths
 	Detector    *system.Detector
 	Service     *singbox.Service
@@ -50,7 +58,7 @@ type Deps struct {
 	ClashSecret string // injected as Bearer toward the Clash API
 	Servers     *servers.Store
 	Settings    *settings.Store
-	Firewall    *transparent.Engine
+	Firewall    Firewall
 	Lists       *lists.Store
 	ListRunner  *lists.Runner
 	Resolver    *resolve.Resolver
@@ -66,9 +74,18 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 	h := &handlers{d: d}
 
 	protect := func(handler http.Handler) http.Handler {
-		return a.RequireAuth(a.RequireCSRF(handler))
+		return a.RequireAuth(a.RequireCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.HasPrefix(r.URL.Path, "/api/diag/") {
+				d.ConfigMu.Lock()
+				defer d.ConfigMu.Unlock()
+			}
+			handler.ServeHTTP(w, r)
+		})))
 	}
 
+	if d.Settings != nil && d.Servers != nil {
+		h.registerMCP(mux, a)
+	}
 	mux.Handle("GET /api/system", protect(http.HandlerFunc(h.system)))
 	mux.Handle("GET /api/install/status", protect(http.HandlerFunc(h.installStatus)))
 	mux.Handle("POST /api/install", protect(http.HandlerFunc(h.install)))
@@ -683,6 +700,15 @@ func (h *handlers) diagTrace(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	rep, err := h.traceRoute(r.Context(), req.Target)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (h *handlers) traceRoute(ctx context.Context, target string) (*trace.Report, error) {
 	st := settings.Defaults()
 	if h.d.Settings != nil {
 		if s, err := h.d.Settings.Get(); err == nil {
@@ -704,14 +730,9 @@ func (h *handlers) diagTrace(w http.ResponseWriter, r *http.Request) {
 		ClashAddr:    h.d.ClashAddr,
 		ClashSecret:  h.d.ClashSecret,
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	rep, err := t.Run(ctx, req.Target)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rep)
+	return t.Run(ctx, target)
 }
 
 // serverIPv4 returns the IPv4 address of the configured proxy server (the tunnel
@@ -1339,6 +1360,18 @@ type builtConfig struct {
 // it. custom == nil means the stored custom.json. A broken custom.json is a
 // 400 (a *config.SyntaxError when it doesn't parse).
 func (h *handlers) buildConfig(custom []byte) (builtConfig, int, error) {
+	st := settings.Defaults()
+	if h.d.Settings != nil {
+		var err error
+		st, err = h.d.Settings.Get()
+		if err != nil {
+			return builtConfig{}, 500, err
+		}
+	}
+	return h.buildWithSettings(st, custom)
+}
+
+func (h *handlers) buildWithSettings(st settings.Settings, custom []byte) (builtConfig, int, error) {
 	state, err := h.d.Servers.Snapshot()
 	if err != nil {
 		return builtConfig{}, http.StatusInternalServerError, err
@@ -1348,17 +1381,14 @@ func (h *handlers) buildConfig(custom []byte) (builtConfig, int, error) {
 		return builtConfig{}, http.StatusBadRequest, err
 	}
 
-	st := settings.Defaults()
-	if h.d.Settings != nil {
-		if s, serr := h.d.Settings.Get(); serr == nil {
-			st = s
-		}
-	}
 	// Cached URL-list entries: domains drive sing-box domain_suffix rules (the
 	// stable selector for CDN-fronted services), CIDRs drive ip_cidr rules.
 	var listDomains, listCIDRs []string
 	if h.d.Lists != nil {
-		listDomains, listCIDRs, _ = h.d.Lists.MergedEntries()
+		listDomains, listCIDRs, err = h.d.Lists.MergedEntries()
+		if err != nil {
+			return builtConfig{}, 500, err
+		}
 	}
 	body, err := config.Assemble(config.AssembleOptions{
 		DefaultOptions: config.DefaultOptions{
@@ -1450,9 +1480,11 @@ func (h *handlers) validateConfig(ctx context.Context, body []byte) (config.Chec
 
 	res := config.CheckResult{OK: len(errs) == 0, Errors: errs}
 	if h.d.Checker != nil && len(errs) == 0 {
-		if cr, err := h.d.Checker.CheckContent(ctx, body); err == nil {
-			res = cr
+		cr, err := h.d.Checker.CheckContent(ctx, body)
+		if err != nil {
+			return config.CheckResult{Errors: []string{err.Error()}}, warnings
 		}
+		res = cr
 	}
 	return res, warnings
 }
@@ -1472,7 +1504,7 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 		}
 		return serversApplyResp{}, status, err
 	}
-	body, primaryTag, st, listCIDRs := b.body, b.primaryTag, b.st, b.listCIDRs
+	body := b.body
 
 	resp := serversApplyResp{Servers: b.servers, Warnings: b.warnings}
 	check, warnings := h.validateConfig(ctx, body)
@@ -1487,6 +1519,11 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 		}
 	}
 
+	return h.activateBuilt(ctx, b, restart, resp)
+}
+
+func (h *handlers) activateBuilt(ctx context.Context, b builtConfig, restart bool, resp serversApplyResp) (serversApplyResp, int, error) {
+	body, primaryTag, st, listCIDRs := b.body, b.primaryTag, b.st, b.listCIDRs
 	bk, err := h.d.Config.Write(body)
 	if err != nil {
 		return resp, http.StatusInternalServerError, err
@@ -1528,6 +1565,11 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 			if h.d.Resolver != nil {
 				go h.d.Resolver.Refresh(context.WithoutCancel(ctx))
 			}
+		}
+	}
+	if restart && resp.Restart != nil && resp.RestartError == "" && resp.FirewallError == "" {
+		if err := h.recordActivation(b); err != nil {
+			resp.Warnings = append(resp.Warnings, "Не удалось сохранить состояние для предпросмотра MCP")
 		}
 	}
 	return resp, http.StatusOK, nil

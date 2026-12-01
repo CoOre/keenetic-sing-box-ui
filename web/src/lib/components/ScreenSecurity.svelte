@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, ApiError } from "../api";
+  import MCPAccess from "./MCPAccess.svelte";
   import Icon from "./Icon.svelte";
 
   let { onLogout }: { onLogout: () => void } = $props();
@@ -74,6 +75,8 @@
       </div>
     </form>
   </div>
+
+  <MCPAccess />
 
   <!-- Session -->
   <div class="card">

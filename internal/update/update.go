@@ -54,16 +54,17 @@ type Status struct {
 // caches the result, and can install either — on demand or automatically
 // when the corresponding settings toggle is on.
 type Manager struct {
-	SingBoxGH  *singbox.Github  // resolver/installer for SagerNet/sing-box
-	UIGH       *singbox.Github  // resolver/installer for this UI's releases
-	Service    *singbox.Service // sing-box init script driver
-	Settings   *settings.Store
-	Runner     cmdrun.Runner
-	SingBoxBin string // path to installed sing-box (current-version probe)
-	UIVersion  string // this binary's version (from ldflags)
-	UIInit     string // path to the UI's own init script (self-restart)
-	UIInitrc   string // fallback restart script (/opt/etc/initrc, install-router.sh setups)
-	BaseURL    string // GitHub API base override for tests; "" = api.github.com
+	BackgroundLock *sync.Mutex
+	SingBoxGH      *singbox.Github  // resolver/installer for SagerNet/sing-box
+	UIGH           *singbox.Github  // resolver/installer for this UI's releases
+	Service        *singbox.Service // sing-box init script driver
+	Settings       *settings.Store
+	Runner         cmdrun.Runner
+	SingBoxBin     string // path to installed sing-box (current-version probe)
+	UIVersion      string // this binary's version (from ldflags)
+	UIInit         string // path to the UI's own init script (self-restart)
+	UIInitrc       string // fallback restart script (/opt/etc/initrc, install-router.sh setups)
+	BaseURL        string // GitHub API base override for tests; "" = api.github.com
 	// SingBoxChangelogURL overrides SingBoxChangelogURL (tests).
 	SingBoxChangelogURL string
 	Log                 *slog.Logger
@@ -369,27 +370,35 @@ func (m *Manager) Run(ctx context.Context) {
 			s = settings.Defaults()
 		}
 		st := m.Check(ctx)
-		if st.SingBox.Available && s.AutoUpdateSingBox {
-			m.Log.Info("auto-update: installing sing-box", "from", st.SingBox.Current, "to", st.SingBox.Latest)
-			if v, err := m.UpdateSingBox(ctx); err != nil {
-				m.Log.Warn("auto-update: sing-box failed", "err", err)
-			} else {
-				m.Log.Info("auto-update: sing-box updated", "version", v)
-			}
-		}
-		if st.UI.Available && s.AutoUpdateUI {
-			m.Log.Info("auto-update: installing ui", "from", st.UI.Current, "to", st.UI.Latest)
-			if v, err := m.UpdateUI(ctx); err != nil {
-				m.Log.Warn("auto-update: ui failed", "err", err)
-			} else {
-				// The detached restart kills this process shortly.
-				m.Log.Info("auto-update: ui updated, restarting", "version", v)
-			}
-		}
+		m.applyAvailable(ctx, st, s)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Duration(s.UpdateCheckHours) * time.Hour):
+		}
+	}
+}
+
+func (m *Manager) applyAvailable(ctx context.Context, st Status, s settings.Settings) {
+	if m.BackgroundLock != nil {
+		m.BackgroundLock.Lock()
+		defer m.BackgroundLock.Unlock()
+	}
+	if st.SingBox.Available && s.AutoUpdateSingBox {
+		m.Log.Info("auto-update: installing sing-box", "from", st.SingBox.Current, "to", st.SingBox.Latest)
+		if v, err := m.UpdateSingBox(ctx); err != nil {
+			m.Log.Warn("auto-update: sing-box failed", "err", err)
+		} else {
+			m.Log.Info("auto-update: sing-box updated", "version", v)
+		}
+	}
+	if st.UI.Available && s.AutoUpdateUI {
+		m.Log.Info("auto-update: installing ui", "from", st.UI.Current, "to", st.UI.Latest)
+		if v, err := m.UpdateUI(ctx); err != nil {
+			m.Log.Warn("auto-update: ui failed", "err", err)
+		} else {
+			// The detached restart kills this process shortly.
+			m.Log.Info("auto-update: ui updated, restarting", "version", v)
 		}
 	}
 }

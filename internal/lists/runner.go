@@ -3,6 +3,7 @@ package lists
 import (
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
@@ -13,9 +14,10 @@ const minChangedInterval = 5 * time.Minute
 // Runner periodically fetches all enabled sources and calls onChanged when
 // any source's content changes. Runs forever in a goroutine.
 type Runner struct {
-	Store     *Store
-	Log       *slog.Logger
-	OnChanged func() // called after any source changes; may trigger config rebuild
+	BackgroundLock *sync.Mutex
+	Store          *Store
+	Log            *slog.Logger
+	OnChanged      func() // called after any source changes; may trigger config rebuild
 
 	lastChanged time.Time
 }
@@ -83,6 +85,10 @@ func (r *Runner) FetchOne(id string) bool {
 }
 
 func (r *Runner) fetchDue() {
+	if r.BackgroundLock != nil {
+		r.BackgroundLock.Lock()
+		defer r.BackgroundLock.Unlock()
+	}
 	srcs, err := r.Store.List()
 	if err != nil {
 		r.log().Warn("lists: load", "err", err)

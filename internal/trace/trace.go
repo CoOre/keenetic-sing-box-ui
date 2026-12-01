@@ -49,6 +49,11 @@ const (
 // conntrackPaths are tried in order; which one exists depends on the kernel.
 var conntrackPaths = []string{"/proc/net/nf_conntrack", "/proc/net/ip_conntrack"}
 
+type FirewallProbe interface {
+	CaptureInstalled(context.Context, transparent.Config) bool
+	TestSetMembership(context.Context, string) transparent.SetMembership
+}
+
 // Tracer carries one request's inputs. It is built per request from the API
 // deps; all fields are plain data or optional collaborators, so tests can
 // construct it directly.
@@ -58,7 +63,7 @@ type Tracer struct {
 
 	// Engine runs the live ipset/iptables checks; nil (or a non-transparent
 	// mode) skips them and the verdict falls back to the static rule matches.
-	Engine       *transparent.Engine
+	Engine       FirewallProbe
 	EngineConfig transparent.Config
 
 	// Clash API endpoint for the current selector outbound.

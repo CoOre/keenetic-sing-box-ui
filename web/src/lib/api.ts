@@ -114,6 +114,10 @@ async function requestText(method: string, path: string): Promise<string> {
 }
 
 export const api = {
+  mcpStatus: () => request<{ enabled: boolean }>("GET", "/api/mcp/access"),
+  issueMCPToken: () => request<{ token: string }>("POST", "/api/mcp/access"),
+  revokeMCPToken: () => request<void>("DELETE", "/api/mcp/access"),
+
   // --- auth ---
   authStatus(): Promise<{ password_set: boolean }> {
     return request("GET", "/api/auth/status");
