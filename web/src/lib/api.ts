@@ -25,6 +25,7 @@ import type {
   UpdateStatusResp,
   TraceReport,
   FullBackupResult,
+  URLTestOptions,
   DNSOptions,
   DNSState,
   DNSLookupResult,
@@ -228,6 +229,12 @@ export const api = {
   },
 
   // --- settings (inbound mode) ---
+  urlTestGet(): Promise<URLTestOptions> {
+    return request("GET", "/api/urltest");
+  },
+  urlTestSave(opts: URLTestOptions): Promise<URLTestOptions> {
+    return request("PUT", "/api/urltest", opts);
+  },
   settingsGet(): Promise<SingboxSettings> {
     return request("GET", "/api/settings");
   },
@@ -303,11 +310,11 @@ export const api = {
     name: string,
     opts?: { url?: string; timeout?: number },
   ): Promise<{ delay: number }> {
-    const url = encodeURIComponent(opts?.url ?? "http://www.gstatic.com/generate_204");
-    const timeout = opts?.timeout ?? 5000;
+    const query = new URLSearchParams({ timeout: String(opts?.timeout ?? 5000) });
+    if (opts?.url !== undefined) query.set("url", opts.url);
     return request(
       "GET",
-      `/api/clash/proxies/${encodeURIComponent(name)}/delay?timeout=${timeout}&url=${url}`,
+      `/api/clash/proxies/${encodeURIComponent(name)}/delay?${query}`,
     );
   },
   // Returns the absolute URL for the Clash traffic SSE-ish stream.

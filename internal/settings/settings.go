@@ -14,10 +14,11 @@ import (
 )
 
 type Settings struct {
-	InboundMode string `json:"inbound_mode"` // "tun" | "socks" | "tproxy" | "redirect"
-	InboundPort int    `json:"inbound_port"`
-	TunStack    string `json:"tun_stack"`
-	TunMTU      int    `json:"tun_mtu"`
+	URLTest     config.URLTestOptions `json:"urltest"`
+	InboundMode string                `json:"inbound_mode"` // "tun" | "socks" | "tproxy" | "redirect"
+	InboundPort int                   `json:"inbound_port"`
+	TunStack    string                `json:"tun_stack"`
+	TunMTU      int                   `json:"tun_mtu"`
 
 	// Transparent-routing settings (used by tproxy/redirect modes). In these
 	// modes the firewall transparently captures LAN traffic and sing-box's own
@@ -74,7 +75,7 @@ func (s Settings) DNSRedirectPort() int {
 // Defaults: socks/mixed on :2080 — the mode proven to coexist with a router's
 // own VPN routing. tun tuning is kept for when tun mode is selected.
 func Defaults() Settings {
-	return Settings{InboundMode: "socks", InboundPort: 2080, TunStack: "gvisor", TunMTU: 1380, UpdateCheckHours: 6, DNS: config.DefaultDNS()}
+	return Settings{URLTest: config.DefaultURLTest(), InboundMode: "socks", InboundPort: 2080, TunStack: "gvisor", TunMTU: 1380, UpdateCheckHours: 6, DNS: config.DefaultDNS()}
 }
 
 type Store struct {
@@ -124,6 +125,7 @@ func (s *Store) Save(in Settings) (Settings, error) {
 }
 
 func (s *Settings) normalize() {
+	s.URLTest.Normalize()
 	switch s.InboundMode {
 	case "tun", "socks", "tproxy", "redirect":
 	default:

@@ -122,6 +122,8 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 	if d.Settings != nil {
 		mux.Handle("GET /api/settings", protect(http.HandlerFunc(h.settingsGet)))
 		mux.Handle("PUT /api/settings", protect(http.HandlerFunc(h.settingsSave)))
+		mux.Handle("GET /api/urltest", protect(http.HandlerFunc(h.urlTestGet)))
+		mux.Handle("PUT /api/urltest", protect(http.HandlerFunc(h.urlTestSave)))
 		mux.Handle("GET /api/dns", protect(http.HandlerFunc(h.dnsGet)))
 		mux.Handle("PUT /api/dns", protect(http.HandlerFunc(h.dnsSave)))
 		mux.Handle("POST /api/dns/lookup", protect(http.HandlerFunc(h.dnsLookup)))
@@ -170,6 +172,7 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 			// All methods; the Clash API uses GET/PUT/DELETE. CSRF still
 			// applies to mutating methods via RequireCSRF.
 			mux.Handle("/api/clash/", protect(cp))
+			mux.Handle("GET /api/clash/proxies/{tag}/delay", protect(h.delayWithAppliedURL(cp)))
 		}
 	}
 }
@@ -880,8 +883,9 @@ func (h *handlers) settingsSave(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// DNS is owned by /api/dns: a screen holding a stale settings copy must
-	// not roll it back. Still re-check it against a changed inbound port.
+	// Dedicated editors own DNS and URLTest. Ignore stale copies from other
+	// screens, but re-check DNS against a changed inbound port.
+	in.URLTest = stored.URLTest
 	in.DNS = stored.DNS
 	if err := in.DNS.Validate(in.InboundPort); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -1392,6 +1396,7 @@ func (h *handlers) buildWithSettings(st settings.Settings, custom []byte) (built
 	}
 	body, err := config.Assemble(config.AssembleOptions{
 		DefaultOptions: config.DefaultOptions{
+			URLTest:     st.URLTest,
 			LogPath:     h.d.Paths.SingBoxLog,
 			CachePath:   h.d.Paths.SingBoxCache,
 			ClashAddr:   h.d.ClashAddr,

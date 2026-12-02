@@ -34,6 +34,7 @@ CONF=/opt/etc/sing-box/config.json
 WORKDIR=/opt/var/lib/sing-box
 LOG=/opt/var/log/sing-box.log
 PIDFILE=/opt/var/run/sing-box.pid
+ACTIVE=/opt/var/run/sing-box-active.json
 TUN_IF=tun0
 
 bb mkdir -p "$WORKDIR" /opt/var/run /opt/var/log 2>/dev/null
@@ -78,12 +79,24 @@ start() {
 		echo "sing-box binary not found at $BIN" >&2
 		return 1
 	fi
-	"$BIN" run -c "$CONF" -D "$WORKDIR" >>"$LOG" 2>&1 &
+	# Keep the exact input of the last successful start available to the UI.
+	# config.json can be edited while that process is still running.
+	case "$(bb readlink "$ACTIVE" 2>/dev/null)" in
+		"${ACTIVE%.json}.a.json") next="${ACTIVE%.json}.b.json" ;;
+		*) next="${ACTIVE%.json}.a.json" ;;
+	esac
+	(umask 077; bb cat "$CONF" > "$next") || return 1
+	"$BIN" run -c "$next" -D "$WORKDIR" >>"$LOG" 2>&1 &
 	_started=$!
 	echo "$_started" > "$PIDFILE"
 	# Give it a moment so an immediate config failure is reported as such.
 	bb sleep 1
 	if is_running; then
+		if ! bb ln -sf "$next" "$ACTIVE.new" || ! bb mv -f "$ACTIVE.new" "$ACTIVE"; then
+			echo "could not publish active sing-box config" >&2
+			stop
+			return 1
+		fi
 		fw_up
 		echo "sing-box started (pid $_started)"
 		return 0

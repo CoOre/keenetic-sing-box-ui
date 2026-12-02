@@ -99,9 +99,6 @@ func Assemble(opts AssembleOptions, servers []ProxyOutbound) ([]byte, error) {
 	if opts.ClashAddr == "" {
 		opts.ClashAddr = DefaultClashAddr
 	}
-	if opts.URLTestProbe == "" {
-		opts.URLTestProbe = DefaultURLTestProbe
-	}
 	tun := opts.Tun
 	if tun.Address == "" {
 		tun.Address = "172.19.0.1/30"
@@ -163,13 +160,7 @@ func Assemble(opts AssembleOptions, servers []ProxyOutbound) ([]byte, error) {
 	selectorList := append(append([]string{}, serverTags...), chainTags...)
 	if len(serverTags) > 1 {
 		selectorList = append([]string{OutboundAutoTag}, selectorList...)
-		outbounds = append(outbounds, map[string]any{
-			"type":      "urltest",
-			"tag":       OutboundAutoTag,
-			"outbounds": serverTags,
-			"url":       opts.URLTestProbe,
-			"interval":  "5m",
-		})
+		outbounds = append(outbounds, opts.URLTest.outbound(serverTags))
 	}
 	selectorList = append(selectorList, OutboundDirectTag)
 

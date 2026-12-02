@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import ServerEditor from "./ServerEditor.svelte";
   import ChainEditor from "./ChainEditor.svelte";
+  import URLTestSettings from "./URLTestSettings.svelte";
   import SubsCard from "./SubsCard.svelte";
   import DeleteImpact from "./DeleteImpact.svelte";
 
@@ -189,6 +190,7 @@
           {/if}
         </div>
       {/if}
+      <URLTestSettings />
       {#if servers.length === 0}
         <div class="empty">
           <div class="empty-icon"><Icon name="server" size={20} /></div>

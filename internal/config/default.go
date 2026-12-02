@@ -19,11 +19,11 @@ const (
 )
 
 type DefaultOptions struct {
-	LogPath      string
-	CachePath    string
-	ClashAddr    string
-	ClashSecret  string // generated if empty
-	URLTestProbe string
+	LogPath     string
+	CachePath   string
+	ClashAddr   string
+	ClashSecret string // generated if empty
+	URLTest     URLTestOptions
 }
 
 // DefaultConfig produces a baseline sing-box config.json with stable outbound
@@ -38,9 +38,6 @@ func DefaultConfig(opts DefaultOptions) ([]byte, error) {
 	}
 	if opts.ClashAddr == "" {
 		opts.ClashAddr = DefaultClashAddr
-	}
-	if opts.URLTestProbe == "" {
-		opts.URLTestProbe = DefaultURLTestProbe
 	}
 	if opts.ClashSecret == "" {
 		s, err := generateSecret()
@@ -71,13 +68,7 @@ func DefaultConfig(opts DefaultOptions) ([]byte, error) {
 				"outbounds": []string{OutboundAutoTag, OutboundDirectTag},
 				"default":   OutboundAutoTag,
 			},
-			map[string]any{
-				"type":      "urltest",
-				"tag":       OutboundAutoTag,
-				"outbounds": []string{OutboundDirectTag},
-				"url":       opts.URLTestProbe,
-				"interval":  "5m",
-			},
+			opts.URLTest.outbound([]string{OutboundDirectTag}),
 			map[string]any{"type": "direct", "tag": OutboundDirectTag},
 		},
 		"route": map[string]any{
