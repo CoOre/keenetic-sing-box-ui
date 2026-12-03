@@ -1,20 +1,17 @@
 package singbox
 
 import (
+	"bufio"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
 
 func TestPatchRunningExecutable(t *testing.T) {
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := os.ReadFile(sleep)
+	body, err := os.ReadFile("/bin/sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,27 +21,49 @@ func TestPatchRunningExecutable(t *testing.T) {
 	}
 	off, interp := readInterp(bin)
 	if interp == "" {
-		t.Skip("sleep is statically linked")
+		t.Skip("sh is statically linked")
 	}
 	link := bin + "-link"
 	if err := os.Symlink(bin, link); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(link, "60")
+	original := bin + "-original"
+	if err := os.Link(bin, original); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(link, "-c", "echo ready; read -r line && echo \"$line\"")
+	cmd.Args[0] = "sh"
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(func() { _ = stdin.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	lines := bufio.NewScanner(out)
+	if !lines.Scan() || lines.Text() != "ready" {
+		t.Fatal("shell did not start")
+	}
 
 	// Running this executable pins its inode and makes OpenFile(O_WRONLY)
 	// return ETXTBSY. The process must retain its old interpreter.
-	proc := filepath.Join("/proc", strconv.Itoa(cmd.Process.Pid), "exe")
 	replacement := "/" + strings.Repeat("x", len(interp)-1)
 	if patched, err := patchInterpreter(link, off, replacement); err != nil || !patched {
 		t.Fatalf("patched=%v err=%v", patched, err)
 	}
-	if _, got := readInterp(proc); got != interp {
+	if _, got := readInterp(original); got != interp {
 		t.Fatalf("running interpreter = %q", got)
+	}
+	if _, err := io.WriteString(stdin, "alive\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !lines.Scan() || lines.Text() != "alive" {
+		t.Fatal("running shell did not respond after repair")
 	}
 	if _, got := readInterp(link); got != replacement {
 		t.Fatalf("installed interpreter = %q", got)
