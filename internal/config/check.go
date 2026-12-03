@@ -36,8 +36,21 @@ func (c *Checker) Check(ctx context.Context, path string) (CheckResult, error) {
 		Stderr: string(res.Stderr),
 	}
 	out.Errors = extractErrorLines(out.Stderr)
-	if err == nil {
-		out.OK = true
+	out.OK = err == nil
+	if err != nil && len(out.Errors) == 0 {
+		reason := strings.TrimSpace(out.Stderr)
+		if reason == "" {
+			reason = strings.TrimSpace(out.Stdout)
+		}
+		if reason == "" {
+			reason = err.Error()
+			if errors.Is(err, os.ErrNotExist) {
+				if _, statErr := os.Stat(c.SingBoxBin); statErr == nil {
+					reason += " (бинарник существует, проверьте путь к его ELF-загрузчику)"
+				}
+			}
+		}
+		out.Errors = []string{"sing-box check: " + reason}
 	}
 	return out, nil
 }

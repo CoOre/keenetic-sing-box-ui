@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/CoOre/keenetic-sing-box-ui/internal/cmdrun"
@@ -61,5 +62,17 @@ func TestCheckContent_WritesTempfileAndPassesPath(t *testing.T) {
 	}
 	if filepath.Ext(args[2]) != ".json" {
 		t.Errorf("expected .json tempfile, got %s", args[2])
+	}
+}
+
+func TestCheckCannotStartExistingBinary(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "sing-box")
+	if err := os.WriteFile(bin, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	c := Checker{SingBoxBin: bin, Runner: &cmdrun.Fake{Default: cmdrun.FakeResponse{Err: &os.PathError{Op: "fork/exec", Path: bin, Err: os.ErrNotExist}}}}
+	res, err := c.Check(context.Background(), "/tmp/test.json")
+	if err != nil || res.OK || len(res.Errors) != 1 || !strings.Contains(res.Errors[0], "fork/exec") || !strings.Contains(res.Errors[0], "ELF") {
+		t.Fatalf("check: %+v err=%v", res, err)
 	}
 }

@@ -1288,6 +1288,7 @@ type serversApplyReq struct {
 }
 
 type serversApplyResp struct {
+	Error         string                `json:"error,omitempty"`
 	Check         config.CheckResult    `json:"check"`
 	Applied       bool                  `json:"applied"`
 	Backup        string                `json:"backup,omitempty"`
@@ -1503,6 +1504,7 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 		var se *config.SyntaxError
 		if errors.As(err, &se) || status == http.StatusBadRequest {
 			return serversApplyResp{
+				Error:  err.Error(),
 				Check:  config.CheckResult{Errors: []string{err.Error()}},
 				Syntax: se,
 			}, http.StatusBadRequest, nil
@@ -1516,6 +1518,7 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 	resp.Check = check
 	resp.Warnings = append(resp.Warnings, warnings...)
 	if !check.OK {
+		resp.Error = strings.Join(check.Errors, "\n")
 		return resp, http.StatusBadRequest, nil
 	}
 	if custom != nil {
@@ -1758,7 +1761,7 @@ func (h *handlers) subsAutoApply(ctx context.Context) (*serversApplyResp, string
 		return &resp, err.Error()
 	}
 	if !resp.Applied {
-		return &resp, "конфиг не прошёл sing-box check"
+		return &resp, resp.Error
 	}
 	return &resp, ""
 }
