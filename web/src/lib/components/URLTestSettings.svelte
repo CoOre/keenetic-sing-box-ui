@@ -4,6 +4,13 @@
   import type { URLTestOptions } from "../types";
 
   let form = $state<URLTestOptions | null>(null);
+  const presets = [
+    { name: "Gstatic", url: "https://www.gstatic.com/generate_204" },
+    { name: "YouTube", url: "https://www.youtube.com/" },
+    { name: "Cloudflare", url: "https://www.cloudflare.com/" },
+  ];
+  let preset = $state("");
+  let customURL = $state("");
   let busy = $state(false);
   let error = $state("");
   let saved = $state(false);
@@ -12,6 +19,8 @@
     error = "";
     try {
       form = await api.urlTestGet();
+      preset = presets.find((p) => p.url === form?.url)?.url ?? "";
+      customURL = preset ? "" : form.url;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -25,7 +34,7 @@
     saved = false;
     error = "";
     try {
-      form = await api.urlTestSave(form);
+      form = await api.urlTestSave({ ...form, url: preset || customURL.trim() });
       saved = true;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -39,13 +48,17 @@
     <form class="stack-sm" onsubmit={save} oninput={() => { saved = false; error = ""; }}>
       <div class="field">
         <label for="auto-url">URL проверки</label>
-        <input id="auto-url" class="input mono" type="url" required pattern="https://.+" list="auto-url-presets" bind:value={form.url} disabled={busy} />
-        <datalist id="auto-url-presets">
-          <option value="https://www.gstatic.com/generate_204">Gstatic</option>
-          <option value="https://www.youtube.com/">YouTube</option>
-          <option value="https://www.cloudflare.com/">Cloudflare</option>
-        </datalist>
-        <span class="hint-text">Выберите адрес из списка или введите свой. sing-box измеряет время до ответа на HEAD-запрос. Ответ 403 тоже учитывается.</span>
+        <select id="auto-url" class="select" bind:value={preset} disabled={busy}>
+          {#each presets as p (p.url)}
+            <option value={p.url}>{p.name} — {p.url}</option>
+          {/each}
+          <option value="">Свой URL</option>
+        </select>
+        {#if !preset}
+          <label for="auto-url-custom">Свой HTTPS URL</label>
+          <input id="auto-url-custom" class="input mono" type="url" required pattern="https://.+" placeholder="https://example.com/check" bind:value={customURL} disabled={busy} />
+        {/if}
+        <span class="hint-text">sing-box измеряет время до ответа на HEAD-запрос. Ответ 403 тоже учитывается.</span>
       </div>
       <div class="grid-2">
         <div class="field">

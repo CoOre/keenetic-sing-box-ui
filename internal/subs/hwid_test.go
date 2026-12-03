@@ -30,6 +30,19 @@ func TestValidateHWID(t *testing.T) {
 	}
 }
 
+func TestHWIDValidationDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ id, want string }{
+		{"коротко", "7 символов"},
+		{"manual＿hwid_1234", "U+FF3F в позиции 7"},
+		{"manual_\u200bhwid_1234", "U+200B в позиции 8"},
+	} {
+		err := ValidateHWID(tc.id)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), tc.id) {
+			t.Errorf("want diagnostic %q without the full HWID, got %v", tc.want, err)
+		}
+	}
+}
+
 func TestDeviceHWID_Lifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "subs.json")
 	// A pre-HWID file must remain readable, without generating an identity.
