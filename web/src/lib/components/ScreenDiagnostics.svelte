@@ -15,7 +15,7 @@
   let reportBusy = $state(false);
   let reportError = $state("");
   let copyStatus = $state("");
-  let reportField: HTMLTextAreaElement;
+  let reportField = $state<HTMLTextAreaElement>();
 
   async function runReport() {
     reportBusy = true; report = ""; reportError = ""; copyStatus = "";
@@ -29,6 +29,7 @@
       await navigator.clipboard.writeText(report);
       copyStatus = "Скопировано";
     } catch {
+      if (!reportField) return;
       reportField.focus();
       reportField.select();
       copyStatus = "Текст выделен. Выберите команду копирования.";
