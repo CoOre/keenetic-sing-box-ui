@@ -44,6 +44,7 @@ type Firewall interface {
 }
 
 type Deps struct {
+	PanelBuild  string
 	ConfigMu    sync.Mutex // serializes configuration changes and activation across API and background writers
 	Paths       system.Paths
 	Detector    *system.Detector
@@ -102,6 +103,9 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 	}
 	mux.Handle("GET /api/logs", protect(http.HandlerFunc(h.logs)))
 	mux.Handle("GET /api/diag/net", protect(http.HandlerFunc(h.diagNet)))
+	if d.Checker != nil && d.Servers != nil && d.Service != nil && d.Config != nil {
+		mux.Handle("POST /api/diag/config-report", protect(http.HandlerFunc(h.configReport)))
+	}
 	mux.Handle("POST /api/diag/exec", protect(http.HandlerFunc(h.diagExec)))
 	mux.Handle("POST /api/diag/trace", protect(http.HandlerFunc(h.diagTrace)))
 	mux.Handle("POST /api/diag/mtu", protect(http.HandlerFunc(h.diagMTU)))
@@ -1485,10 +1489,13 @@ func (h *handlers) validateConfig(ctx context.Context, body []byte) (config.Chec
 	}
 
 	res := config.CheckResult{OK: len(errs) == 0, Errors: errs}
+	if !res.OK {
+		res.FailureStage = "предварительная проверка правил и портов"
+	}
 	if h.d.Checker != nil && len(errs) == 0 {
 		cr, err := h.d.Checker.CheckContent(ctx, body)
 		if err != nil {
-			return config.CheckResult{Errors: []string{err.Error()}}, warnings
+			return config.CheckResult{Errors: []string{err.Error()}, FailureStage: "подготовка файла проверки"}, warnings
 		}
 		res = cr
 	}

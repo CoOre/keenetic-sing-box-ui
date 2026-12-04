@@ -172,6 +172,9 @@ export const api = {
   configCheck(content?: string): Promise<CheckResult> {
     return request("POST", "/api/config/check", content ?? "");
   },
+  configReport(): Promise<{ report: string }> {
+    return request("POST", "/api/diag/config-report");
+  },
   // custom.json: additions merged into every generated config.
   customRead(): Promise<CustomConfig> {
     return request("GET", "/api/config/custom");

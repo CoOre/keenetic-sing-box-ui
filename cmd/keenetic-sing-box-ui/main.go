@@ -270,6 +270,7 @@ func runServer(args []string) int {
 	clashAddr, clashSecret := resolveClash(paths.SingBoxConfig, uiCfg.ClashSecret)
 	firewall := &transparent.Engine{Runner: cmdrun.OS{}, Log: logger, Bin: selfPath()}
 	deps := &api.Deps{
+		PanelBuild:  version + " (" + commit + ")",
 		Paths:       paths,
 		Detector:    system.NewDetector(paths),
 		Service:     singbox.NewService(paths.SingBoxInit),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/CoOre/keenetic-sing-box-ui/internal/cmdrun"
@@ -23,6 +24,8 @@ type CheckResult struct {
 	Stdout string   `json:"stdout,omitempty"`
 	Stderr string   `json:"stderr,omitempty"`
 	Errors []string `json:"errors,omitempty"`
+	// FailureStage only contains labels suitable for a public support report.
+	FailureStage string `json:"-"`
 }
 
 // Check runs `sing-box check -c <path>` against an existing config file.
@@ -37,6 +40,17 @@ func (c *Checker) Check(ctx context.Context, path string) (CheckResult, error) {
 	}
 	out.Errors = extractErrorLines(out.Stderr)
 	out.OK = err == nil
+	if err != nil {
+		var exitErr *exec.ExitError
+		switch {
+		case ctx.Err() != nil:
+			out.FailureStage = "проверка прервана"
+		case errors.As(err, &exitErr):
+			out.FailureStage = "sing-box check завершился с ошибкой"
+		default:
+			out.FailureStage = "не удалось запустить sing-box check"
+		}
+	}
 	if err != nil && len(out.Errors) == 0 {
 		reason := strings.TrimSpace(out.Stderr)
 		if reason == "" {
