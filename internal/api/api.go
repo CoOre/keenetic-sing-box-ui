@@ -44,6 +44,7 @@ type Firewall interface {
 }
 
 type Deps struct {
+	PanelBuild  string
 	ConfigMu    sync.Mutex // serializes configuration changes and activation across API and background writers
 	Paths       system.Paths
 	Detector    *system.Detector
@@ -102,6 +103,9 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 	}
 	mux.Handle("GET /api/logs", protect(http.HandlerFunc(h.logs)))
 	mux.Handle("GET /api/diag/net", protect(http.HandlerFunc(h.diagNet)))
+	if d.Checker != nil && d.Servers != nil && d.Service != nil && d.Config != nil {
+		mux.Handle("POST /api/diag/config-report", protect(http.HandlerFunc(h.configReport)))
+	}
 	mux.Handle("POST /api/diag/exec", protect(http.HandlerFunc(h.diagExec)))
 	mux.Handle("POST /api/diag/trace", protect(http.HandlerFunc(h.diagTrace)))
 	mux.Handle("POST /api/diag/mtu", protect(http.HandlerFunc(h.diagMTU)))
@@ -122,6 +126,8 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 	if d.Settings != nil {
 		mux.Handle("GET /api/settings", protect(http.HandlerFunc(h.settingsGet)))
 		mux.Handle("PUT /api/settings", protect(http.HandlerFunc(h.settingsSave)))
+		mux.Handle("GET /api/urltest", protect(http.HandlerFunc(h.urlTestGet)))
+		mux.Handle("PUT /api/urltest", protect(http.HandlerFunc(h.urlTestSave)))
 		mux.Handle("GET /api/dns", protect(http.HandlerFunc(h.dnsGet)))
 		mux.Handle("PUT /api/dns", protect(http.HandlerFunc(h.dnsSave)))
 		mux.Handle("POST /api/dns/lookup", protect(http.HandlerFunc(h.dnsLookup)))
@@ -170,6 +176,7 @@ func Register(mux *http.ServeMux, a *auth.Authenticator, d *Deps) {
 			// All methods; the Clash API uses GET/PUT/DELETE. CSRF still
 			// applies to mutating methods via RequireCSRF.
 			mux.Handle("/api/clash/", protect(cp))
+			mux.Handle("GET /api/clash/proxies/{tag}/delay", protect(h.delayWithAppliedURL(cp)))
 		}
 	}
 }
@@ -880,8 +887,9 @@ func (h *handlers) settingsSave(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// DNS is owned by /api/dns: a screen holding a stale settings copy must
-	// not roll it back. Still re-check it against a changed inbound port.
+	// Dedicated editors own DNS and URLTest. Ignore stale copies from other
+	// screens, but re-check DNS against a changed inbound port.
+	in.URLTest = stored.URLTest
 	in.DNS = stored.DNS
 	if err := in.DNS.Validate(in.InboundPort); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -1284,6 +1292,7 @@ type serversApplyReq struct {
 }
 
 type serversApplyResp struct {
+	Error         string                `json:"error,omitempty"`
 	Check         config.CheckResult    `json:"check"`
 	Applied       bool                  `json:"applied"`
 	Backup        string                `json:"backup,omitempty"`
@@ -1392,6 +1401,7 @@ func (h *handlers) buildWithSettings(st settings.Settings, custom []byte) (built
 	}
 	body, err := config.Assemble(config.AssembleOptions{
 		DefaultOptions: config.DefaultOptions{
+			URLTest:     st.URLTest,
 			LogPath:     h.d.Paths.SingBoxLog,
 			CachePath:   h.d.Paths.SingBoxCache,
 			ClashAddr:   h.d.ClashAddr,
@@ -1479,10 +1489,13 @@ func (h *handlers) validateConfig(ctx context.Context, body []byte) (config.Chec
 	}
 
 	res := config.CheckResult{OK: len(errs) == 0, Errors: errs}
+	if !res.OK {
+		res.FailureStage = "предварительная проверка правил и портов"
+	}
 	if h.d.Checker != nil && len(errs) == 0 {
 		cr, err := h.d.Checker.CheckContent(ctx, body)
 		if err != nil {
-			return config.CheckResult{Errors: []string{err.Error()}}, warnings
+			return config.CheckResult{Errors: []string{err.Error()}, FailureStage: "подготовка файла проверки"}, warnings
 		}
 		res = cr
 	}
@@ -1498,6 +1511,7 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 		var se *config.SyntaxError
 		if errors.As(err, &se) || status == http.StatusBadRequest {
 			return serversApplyResp{
+				Error:  err.Error(),
 				Check:  config.CheckResult{Errors: []string{err.Error()}},
 				Syntax: se,
 			}, http.StatusBadRequest, nil
@@ -1511,6 +1525,7 @@ func (h *handlers) applyConfig(ctx context.Context, restart bool, custom []byte)
 	resp.Check = check
 	resp.Warnings = append(resp.Warnings, warnings...)
 	if !check.OK {
+		resp.Error = strings.Join(check.Errors, "\n")
 		return resp, http.StatusBadRequest, nil
 	}
 	if custom != nil {
@@ -1753,7 +1768,7 @@ func (h *handlers) subsAutoApply(ctx context.Context) (*serversApplyResp, string
 		return &resp, err.Error()
 	}
 	if !resp.Applied {
-		return &resp, "конфиг не прошёл sing-box check"
+		return &resp, resp.Error
 	}
 	return &resp, ""
 }

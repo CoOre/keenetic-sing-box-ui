@@ -342,3 +342,45 @@ func TestRoutePreviewDecisions(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutePreviewWithLegacyAutoGroup(t *testing.T) {
+	e, _ := routeFixture(t)
+	second := e.bearer("POST", "/api/servers", []byte(`{"type":"trojan","server":"two.example","server_port":443,"password":"pw"}`))
+	if body := readAll(t, second); second.StatusCode != 200 {
+		t.Fatalf("add server: %s", body)
+	}
+	m := &routeMCP{handlers: &handlers{e.deps}, plans: map[string]*routePlan{}}
+	b, _, err := m.buildConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reproduce the old generator's encoding, including its activation digest.
+	var legacy map[string]any
+	mustJSON(t, b.body, &legacy)
+	groupFound := false
+	for _, v := range legacy["outbounds"].([]any) {
+		out := v.(map[string]any)
+		if out["tag"] == "auto" && out["type"] == "urltest" {
+			delete(out, "tolerance")
+			groupFound = true
+		}
+	}
+	if !groupFound {
+		t.Fatal("missing legacy auto group")
+	}
+	b.body, err = json.MarshalIndent(legacy, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Config.Write(b.body); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordActivation(b); err != nil {
+		t.Fatal(err)
+	}
+	_, plan, err := m.preview(context.Background(), nil, domainInput{"route.example"})
+	if err != nil || plan.PlanID == "" {
+		t.Fatalf("legacy auto blocked preview: %+v %v", plan, err)
+	}
+}

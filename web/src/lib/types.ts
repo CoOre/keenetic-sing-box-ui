@@ -48,6 +48,7 @@ export interface LogsResult {
 
 // Clash API shapes (subset we use).
 export interface ClashProxyNode {
+  history?: { time: string; delay: number }[];
   name: string;
   type: string;
   now?: string;
@@ -194,6 +195,12 @@ export interface CustomConfig {
   path: string;
 }
 
+export interface URLTestOptions {
+  url: string;
+  interval: string;
+  tolerance: number;
+}
+
 export interface SingboxSettings {
   inbound_mode: "tun" | "socks" | "tproxy" | "redirect";
   inbound_port: number;
@@ -210,6 +217,8 @@ export interface SingboxSettings {
   auto_update_singbox?: boolean;
   auto_update_ui?: boolean;
   update_check_hours?: number;
+  // Owned by /api/urltest; ignored by PUT /api/settings.
+  urltest?: URLTestOptions;
   // Owned by /api/dns; ignored by PUT /api/settings.
   dns?: DNSOptions;
 }

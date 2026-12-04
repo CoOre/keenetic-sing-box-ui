@@ -11,6 +11,30 @@
 
   let checkBusy = $state(false);
   let checkResult = $state<CheckResult | null>(null);
+  let report = $state("");
+  let reportBusy = $state(false);
+  let reportError = $state("");
+  let copyStatus = $state("");
+  let reportField = $state<HTMLTextAreaElement>();
+
+  async function runReport() {
+    reportBusy = true; report = ""; reportError = ""; copyStatus = "";
+    try { report = (await api.configReport()).report; }
+    catch (e) { reportError = e instanceof Error ? e.message : String(e); }
+    finally { reportBusy = false; }
+  }
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(report);
+      copyStatus = "Скопировано";
+    } catch {
+      if (!reportField) return;
+      reportField.focus();
+      reportField.select();
+      copyStatus = "Текст выделен. Выберите команду копирования.";
+    }
+  }
 
   let selectors = $state<ClashProxyNode[]>([]);
   let proxies = $state<Record<string, ClashProxyNode>>({});
@@ -270,13 +294,17 @@
         <p class="card-sub">Запускает sing-box check на текущем конфиге</p>
       </div>
       <div class="card-head-actions">
-        <button class="btn sm primary" disabled={checkBusy} onclick={runCheck}>
+        <button class="btn sm" disabled={reportBusy || checkBusy} onclick={runReport}>
+          {#if reportBusy}<span class="btn-spinner"></span>{/if}
+          Расширенная диагностика
+        </button>
+        <button class="btn sm primary" disabled={checkBusy || reportBusy} onclick={runCheck}>
           {#if checkBusy}<span class="btn-spinner"></span>{:else}<Icon name="check" size={14} />{/if}
           Проверить конфиг
         </button>
       </div>
     </div>
-    <div class="card-body">
+    <div class="card-body stack-sm">
       {#if checkBusy}
         <div class="callout">
           <Icon name="clock" size={17} />
@@ -299,6 +327,16 @@
           <Icon name="info" size={14} />Нажмите «Проверить конфиг», чтобы прогнать
           <span class="tag">sing-box check</span> перед применением.
         </p>
+      {/if}
+      {#if reportError}
+        <div class="callout err" role="alert">{reportError}</div>
+      {:else if report}
+        <label for="config-report">Отчёт для поддержки</label>
+        <textarea id="config-report" class="textarea mono" rows="8" readonly bind:this={reportField} value={report}></textarea>
+        <div class="row">
+          <button class="btn sm" onclick={copyReport}>Скопировать отчёт</button>
+          <span class="hint-text" role="status">{copyStatus}</span>
+        </div>
       {/if}
     </div>
   </div>

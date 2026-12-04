@@ -10,12 +10,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // DefaultInterval is the refresh period (minutes) when none is set.
@@ -199,14 +201,22 @@ func (s *Store) Delete(id string) error {
 	return s.save(f)
 }
 
-var hwidRe = regexp.MustCompile(`^[a-zA-Z0-9=_-]{10,64}$`)
+var invalidHWIDChar = regexp.MustCompile(`[^a-zA-Z0-9=_-]`)
 
 // ValidateHWID accepts an optional override, including underscores used by
 // providers with a broader HWID format than stock Remnawave 3.x. The provider
 // decides whether to accept the ID; it must be sent without rewriting it.
 func ValidateHWID(hwid string) error {
-	if hwid != "" && !hwidRe.MatchString(hwid) {
-		return errors.New("HWID должен содержать от 10 до 64 символов: латинские буквы, цифры, _, = или -")
+	if hwid == "" {
+		return nil
+	}
+	if length := utf8.RuneCountInString(hwid); length < 10 || length > 64 {
+		return fmt.Errorf("длина HWID — %d символов, допустимо от 10 до 64", length)
+	}
+	if loc := invalidHWIDChar.FindStringIndex(hwid); loc != nil {
+		// All preceding characters are ASCII, so the byte offset is also the character offset.
+		r, _ := utf8.DecodeRuneInString(hwid[loc[0]:])
+		return fmt.Errorf("недопустимый символ %U в позиции %d HWID. Разрешены латинские буквы, цифры, _, = и -", r, loc[0]+1)
 	}
 	return nil
 }

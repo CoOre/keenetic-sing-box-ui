@@ -460,10 +460,15 @@ func TestServers_ApplyBlocksOnBadCheck(t *testing.T) {
 	e := newEnv(t)
 	e.bearer(http.MethodPost, "/api/servers", []byte(`{"type":"vless","server":"h","server_port":1,"uuid":"u"}`))
 	// Make `sing-box check` fail.
-	e.runner.Default = cmdrun.FakeResponse{Stderr: "FATAL bad", Err: errIntentional}
+	e.runner.Default = cmdrun.FakeResponse{Err: errIntentional}
 	resp := e.bearer(http.MethodPost, "/api/servers/apply", []byte(`{}`))
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400 on bad check, got %d", resp.StatusCode)
+	}
+	var failure serversApplyResp
+	mustJSON(t, readAll(t, resp), &failure)
+	if failure.Applied || !strings.Contains(failure.Error, errIntentional.Error()) || len(failure.Check.Errors) == 0 {
+		t.Fatalf("missing check failure: %+v", failure)
 	}
 	// config must NOT have been written.
 	if _, err := e.deps.Config.Read(); err == nil {

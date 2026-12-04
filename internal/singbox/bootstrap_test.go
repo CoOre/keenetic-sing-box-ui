@@ -1,11 +1,14 @@
 package singbox
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func bootstrapPaths(root string) BootstrapPaths {
@@ -110,5 +113,52 @@ func TestEnsureInitScript_NoRcFuncDependency(t *testing.T) {
 	st, _ := os.Stat(p)
 	if st.Mode()&0o111 == 0 {
 		t.Errorf("init script not executable: %s", st.Mode())
+	}
+}
+
+// Exercise the managed init script with an isolated /opt and a fake daemon.
+// Start, no-op start, failed restart and successful restart must each expose
+// the config actually loaded by the last successful start.
+func TestInitActiveConfig(t *testing.T) {
+	root := t.TempDir()
+	opt := filepath.Join(root, "opt")
+	for _, dir := range []string{"bin", "etc/sing-box"} {
+		if err := os.MkdirAll(filepath.Join(opt, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		"opt/bin/sing-box": "#!/bin/sh\nread -r value < \"$3\"\n[ \"$value\" != bad ] || exit 1\nexec sleep 60\n",
+		"opt/bin/iptables": "#!/bin/sh\nexit 1\n",
+		"init":             strings.ReplaceAll(string(initScriptTemplate), "/opt/", opt+"/"),
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-ec", `
+		opt=$1
+		init=$2
+		config="$opt/etc/sing-box/config.json"
+		active="$opt/var/run/sing-box-active.json"
+		trap 'sh "$init" stop' EXIT
+		echo old > "$config"
+		sh "$init" start
+		test "$(cat "$active")" = old
+		echo new > "$config"
+		sh "$init" start
+		test "$(cat "$active")" = old
+		echo bad > "$config"
+		if sh "$init" restart; then exit 1; fi
+		test "$(cat "$active")" = old
+		echo new > "$config"
+		sh "$init" start
+		test "$(cat "$active")" = new
+	`, "sh", opt, filepath.Join(root, "init"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

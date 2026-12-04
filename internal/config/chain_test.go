@@ -113,7 +113,10 @@ func TestAssemble_ChainSingBoxRun(t *testing.T) {
 	bin := singBoxBin(t, 12)
 	dir := t.TempDir()
 	body, err := Assemble(AssembleOptions{
-		DefaultOptions:  DefaultOptions{LogPath: dir + "/sb.log", CachePath: dir + "/cache.db", ClashAddr: "127.0.0.1:" + strconv.Itoa(freePort(t))},
+		DefaultOptions: DefaultOptions{
+			LogPath: dir + "/sb.log", CachePath: dir + "/cache.db", ClashAddr: "127.0.0.1:" + strconv.Itoa(freePort(t)),
+			URLTest: URLTestOptions{URL: "https://www.youtube.com/", Interval: "1m", Tolerance: 100},
+		},
 		InboundMode:     InboundSocks,
 		InboundPort:     freePort(t),
 		RouteDomains:    []string{"example.com"},

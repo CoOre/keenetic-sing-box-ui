@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { api } from "../api";
+  import { api, ApiError } from "../api";
   import Icon from "./Icon.svelte";
 
   // Ground truth for "is the VLESS tunnel up": a real latency test through the
   // active outbound via the Clash API (/proxies/<tag>/delay).
-  let phase = $state<"checking" | "up" | "down" | "idle">("checking");
+  let phase = $state<"checking" | "up" | "down" | "idle" | "unknown">("checking");
   let node = $state("");
   let delay = $state(0);
   let detail = $state("");
@@ -12,6 +12,7 @@
   async function check() {
     phase = "checking";
     detail = "";
+    let lastMeasurement: { time: string; delay: number } | undefined;
     try {
       const data = await api.clashProxies();
       const sel = Object.values(data.proxies ?? {}).find(
@@ -24,12 +25,18 @@
         detail = "выбран прямой выход (direct)";
         return;
       }
-      const r = await api.clashDelay(tag, { timeout: 5000 });
+      lastMeasurement = data.proxies[tag]?.history?.at(-1);
+      // Without a live auto group, Clash's own default URL applies.
+      const r = await api.clashDelay(tag, { timeout: 5000, url: data.proxies.auto ? undefined : "" });
       delay = r.delay;
       phase = "up";
     } catch (e) {
-      phase = "down";
+      phase = e instanceof ApiError && e.status === 409 ? "unknown" : "down";
       detail = e instanceof Error ? e.message : String(e);
+      if (phase === "unknown" && lastMeasurement) {
+        const when = new Date(lastMeasurement.time).toLocaleString("ru-RU");
+        detail = `Последний замер sing-box: ${lastMeasurement.delay} мс (${when})`;
+      }
     }
   }
 
@@ -51,6 +58,9 @@
       {:else if phase === "checking"}
         <span class="pill warn"><span class="dot"></span>проверка…</span>
         {#if node}<span class="mono dim">{node}</span>{/if}
+      {:else if phase === "unknown"}
+        <span class="pill warn"><span class="dot"></span>нет свежего замера</span>
+        <span class="mono dim">{detail}</span>
       {:else if phase === "idle"}
         <span class="pill warn"><span class="dot"></span>прямой выход</span>
         <span class="mono dim">{detail}</span>
