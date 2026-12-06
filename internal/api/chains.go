@@ -19,12 +19,21 @@ func buildOutbounds(st servers.State) ([]config.ProxyOutbound, string, []string,
 	list, chains := st.Servers, st.Chains
 	tags := servers.Layout(st)
 	outs := make([]config.ProxyOutbound, 0, len(list))
-	for i, e := range list {
-		obj := e.Server.ToOutbound(tags.Servers[i])
+	appendServer := func(e servers.Entry, tag, via string, role config.OutboundRole) error {
+		obj, transport := e.Server.ToOutbounds(tag, via)
 		if obj == nil {
-			return nil, "", nil, fmt.Errorf("server %q: unsupported type %q", e.Name, e.Type)
+			return fmt.Errorf("server %q: unsupported type %q", e.Name, e.Type)
 		}
-		outs = append(outs, config.ProxyOutbound{Tag: tags.Servers[i], Object: obj})
+		outs = append(outs, config.ProxyOutbound{Tag: tag, Object: obj, Role: role})
+		if transport != nil {
+			outs = append(outs, config.ProxyOutbound{Tag: transport["tag"].(string), Object: transport, Role: config.RoleHop})
+		}
+		return nil
+	}
+	for i, e := range list {
+		if err := appendServer(e, tags.Servers[i], "", config.RoleServer); err != nil {
+			return nil, "", nil, err
+		}
 	}
 	for i, c := range chains {
 		if tags.Broken(i) {
@@ -33,13 +42,13 @@ func buildOutbounds(st servers.State) ([]config.ProxyOutbound, string, []string,
 		hops := tags.Hops[i]
 		for j := 1; j < len(c.Hops); j++ {
 			e := list[tags.Index[c.Hops[j]]]
-			obj := e.Server.ToOutbound(hops[j])
-			obj["detour"] = hops[j-1]
 			role := config.RoleHop
 			if j == len(c.Hops)-1 {
 				role = config.RoleChain
 			}
-			outs = append(outs, config.ProxyOutbound{Tag: hops[j], Object: obj, Role: role})
+			if err := appendServer(e, hops[j], hops[j-1], role); err != nil {
+				return nil, "", nil, err
+			}
 		}
 	}
 	return outs, tags.Primary, tags.BrokenWarnings(chains), nil

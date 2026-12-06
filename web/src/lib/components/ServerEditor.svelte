@@ -65,7 +65,7 @@
   const hasUUID = $derived(t === "vless" || t === "vmess" || t === "tuic");
 
   function load(s: Server) {
-    form = { ...blank(), ...s };
+    form = { ...blank(), ...s, shadowtls: s.shadowtls && { ...s.shadowtls } };
     reality = !!s.public_key?.trim();
     alpnText = (s.alpn ?? []).join(", ");
     portsText = (s.server_ports ?? []).map((p) => p.replace(":", "-")).join(", ");
@@ -129,7 +129,10 @@
     if (t === "vless") out.flow = str(f.flow);
     if (t === "vmess") out.alter_id = num(f.alter_id);
     if (hasPassword || t === "shadowsocks") out.password = f.password || undefined;
-    if (t === "shadowsocks") out.method = f.method;
+    if (t === "shadowsocks") {
+      out.method = f.method;
+      out.shadowtls = f.shadowtls;
+    }
 
     if (hasTLS && tlsOn) {
       out.tls = true;
@@ -245,8 +248,8 @@
 
         <div class="field"><label for="srv-name">Название</label><input id="srv-name" class="input" bind:value={form.name} placeholder="Мой сервер" /></div>
         <div class="addr">
-          <div class="field"><label for="srv-host">Адрес</label><input id="srv-host" class="input mono" bind:value={form.server} placeholder="1.2.3.4 или host.example.net" /></div>
-          <div class="field"><label for="srv-port">Порт</label><input id="srv-port" class="input mono" type="number" min="1" max="65535" bind:value={form.server_port} /></div>
+          <div class="field"><label for="srv-host">{t === "shadowsocks" && form.shadowtls ? "Адрес ShadowTLS" : "Адрес"}</label><input id="srv-host" class="input mono" bind:value={form.server} placeholder="1.2.3.4 или host.example.net" /></div>
+          <div class="field"><label for="srv-port">{t === "shadowsocks" && form.shadowtls ? "Порт ShadowTLS" : "Порт"}</label><input id="srv-port" class="input mono" type="number" min="1" max="65535" bind:value={form.server_port} /></div>
         </div>
 
         {#if hasUUID}
@@ -261,8 +264,23 @@
                 {#each SS_METHODS as m (m)}<option>{m}</option>{/each}
               </select>
             </div>
-            <div class="field"><label for="srv-pass">Пароль</label><input id="srv-pass" class="input mono" bind:value={form.password} /></div>
+            <div class="field"><label for="srv-pass">Пароль Shadowsocks</label><input id="srv-pass" class="input mono" bind:value={form.password} /></div>
           </div>
+          <div class="toggle-row">
+            <div class="toggle-text"><b>ShadowTLS v3</b></div>
+            <button type="button" class={"toggle" + (form.shadowtls ? " on" : "")} role="switch" aria-label="ShadowTLS v3" aria-checked={!!form.shadowtls}
+              onclick={() => (form.shadowtls = form.shadowtls ? undefined : { password: "", sni: "" })}></button>
+          </div>
+          {#if form.shadowtls}
+            <div class="grid-2">
+              <div class="field"><label for="st-pass">Пароль ShadowTLS</label><input id="st-pass" class="input mono" type="password" required bind:value={form.shadowtls.password} /></div>
+              <div class="field"><label for="st-sni">Имя сервера TLS (SNI)</label><input id="st-sni" class="input mono" required bind:value={form.shadowtls.sni} /></div>
+            </div>
+            <label class="toggle-row">
+              <span class="toggle-text"><b>Передавать UDP через TCP</b><span>Удалённый сервер должен поддерживать UDP over TCP v2.</span></span>
+              <input type="checkbox" bind:checked={form.shadowtls.udp_over_tcp} />
+            </label>
+          {/if}
         {:else if hasPassword}
           <div class="field">
             <label for="srv-pass">Пароль {#if isHy2}<span class="hint">auth</span>{/if}</label>

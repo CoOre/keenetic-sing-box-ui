@@ -29,14 +29,20 @@ func SupportsMultiplex(typ string) bool {
 	}
 }
 
-// Server is a flattened, form-friendly representation of a single proxy
-// server. Fields not relevant to a given Type are left empty. It round-trips
-// to a sing-box outbound object via ToOutbound.
+// ShadowTLS wraps a Shadowsocks connection in ShadowTLS v3.
+type ShadowTLS struct {
+	Password   string `json:"password"`
+	SNI        string `json:"sni"`
+	UDPOverTCP bool   `json:"udp_over_tcp,omitempty"`
+}
+
+// Server is the form and storage representation of a single proxy profile.
 type Server struct {
-	Name       string `json:"name"`
-	Type       string `json:"type"`
-	Server     string `json:"server"`
-	ServerPort int    `json:"server_port"`
+	Name       string     `json:"name"`
+	Type       string     `json:"type"`
+	Server     string     `json:"server"`
+	ServerPort int        `json:"server_port"`
+	ShadowTLS  *ShadowTLS `json:"shadowtls,omitempty"`
 
 	// Credentials
 	UUID     string `json:"uuid,omitempty"`     // vless, vmess, tuic
@@ -76,8 +82,8 @@ type Server struct {
 	DisableSNI        bool   `json:"disable_sni,omitempty"`
 }
 
-// ToOutbound builds a sing-box outbound object for this server, using the
-// given tag. Returns nil for an unknown Type.
+// ToOutbound builds the profile's public outbound. Use ToOutbounds when
+// assembling a config so that a wrapped profile's transport is included.
 func (s *Server) ToOutbound(tag string) map[string]any {
 	switch s.Type {
 	case TypeVLESS:
@@ -139,14 +145,50 @@ func (s *Server) trojanOutbound(tag string) map[string]any {
 }
 
 func (s *Server) shadowsocksOutbound(tag string) map[string]any {
-	return map[string]any{
-		"type":        TypeShadowsocks,
-		"tag":         tag,
-		"server":      s.Server,
-		"server_port": s.ServerPort,
-		"method":      s.Method,
-		"password":    s.Password,
+	o := map[string]any{
+		"type":     TypeShadowsocks,
+		"tag":      tag,
+		"method":   s.Method,
+		"password": s.Password,
 	}
+	if s.ShadowTLS == nil {
+		o["server"] = s.Server
+		o["server_port"] = s.ServerPort
+		return o
+	}
+	o["detour"] = tag + "~shadowtls"
+	if s.ShadowTLS.UDPOverTCP {
+		o["udp_over_tcp"] = map[string]any{"enabled": true, "version": 2}
+	} else {
+		o["network"] = "tcp"
+	}
+	return o
+}
+
+// ToOutbounds links the profile and its optional transport to the preceding hop.
+// The transport tag uses "~", outside the alphabet of server and chain tags.
+func (s *Server) ToOutbounds(tag, via string) (profile, transport map[string]any) {
+	profile = s.ToOutbound(tag)
+	if profile == nil {
+		return nil, nil
+	}
+	dialer := profile
+	if s.Type == TypeShadowsocks && s.ShadowTLS != nil {
+		transport = map[string]any{
+			"type":        "shadowtls",
+			"tag":         profile["detour"],
+			"version":     3,
+			"server":      s.Server,
+			"server_port": s.ServerPort,
+			"password":    s.ShadowTLS.Password,
+			"tls":         map[string]any{"enabled": true, "server_name": s.ShadowTLS.SNI},
+		}
+		dialer = transport
+	}
+	if via != "" {
+		dialer["detour"] = via
+	}
+	return profile, transport
 }
 
 func (s *Server) vmessOutbound(tag string) map[string]any {

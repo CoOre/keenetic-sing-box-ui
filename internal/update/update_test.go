@@ -92,8 +92,7 @@ func TestProxiedClient_SharesTransport(t *testing.T) {
 	a, b := m.ProxiedClient(), m.ProxiedClient()
 	if a == nil || b == nil {
 		t.Fatal("want a proxied client while the port listens")
-	}
-	if a.Transport != b.Transport {
+	} else if a.Transport != b.Transport {
 		t.Error("each call must reuse the same transport (keep-alive leak otherwise)")
 	}
 	if (&Manager{Log: slog.Default()}).ProxiedClient() != nil {

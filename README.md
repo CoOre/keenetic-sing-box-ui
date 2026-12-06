@@ -22,7 +22,7 @@
 
 Возможности:
 
-- управление серверами/outbound'ами: VLESS (Reality), Trojan, Shadowsocks,
+- управление серверами/outbound'ами: VLESS (Reality), Trojan, Shadowsocks (в том числе с ShadowTLS v3 и UDP over TCP v2),
   VMess, Hysteria 2 (obfs salamander, port hopping), TUIC v5 и AnyTLS; импорт share-ссылок,
   выбор основного сервера или автовыбор самого быстрого, проверка конфига;
 - цепочки серверов (multi-hop через `detour`): из 2–5 любых серверов, в том числе

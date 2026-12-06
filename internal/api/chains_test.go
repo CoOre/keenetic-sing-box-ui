@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +70,75 @@ func TestBuildOutbounds_Chains(t *testing.T) {
 		if o.Role == config.RoleServer && o.Object["detour"] != nil {
 			t.Errorf("server %s got a detour", o.Tag)
 		}
+	}
+}
+
+func TestShadowTLSChainAndGroups(t *testing.T) {
+	list := chainEntries()
+	for i := range list {
+		list[i].Type = share.TypeShadowsocks
+		list[i].Method = "aes-128-gcm"
+		list[i].Password = "inner"
+		list[i].ShadowTLS = &share.ShadowTLS{Password: "outer", SNI: "handshake.example", UDPOverTCP: i == 1}
+	}
+	list[1].Name = "A~shadowtls" // a user-supplied transport-like name
+	list[2].Name = "A"
+	st := servers.State{Servers: list, Chains: []servers.Chain{{ID: "x", Name: "all", Hops: []string{"a", "b", "c"}}}}
+	tags := servers.Layout(st)
+	hops := tags.Hops[0]
+	outs, _, _, err := buildOutbounds(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := config.Assemble(config.AssembleOptions{Multiplex: true}, outs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Outbounds []map[string]any
+	}
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	byTag := map[string]map[string]any{}
+	for _, ob := range cfg.Outbounds {
+		tag := ob["tag"].(string)
+		if byTag[tag] != nil {
+			t.Fatalf("duplicate outbound %q", tag)
+		}
+		byTag[tag] = ob
+	}
+	checkPair := func(tag string, entry share.Server, via any, mux bool) {
+		t.Helper()
+		pub := byTag[tag]
+		wrapperTag, ok := pub["detour"].(string)
+		if !ok || pub["password"] != "inner" || pub["server"] != nil || pub["method"] != entry.Method {
+			t.Fatalf("public outbound %q: %v", tag, pub)
+		}
+		w := byTag[wrapperTag]
+		if w["type"] != "shadowtls" || w["version"] != 3.0 || w["password"] != "outer" ||
+			w["server"] != entry.Server || w["server_port"] != float64(entry.ServerPort) ||
+			w["detour"] != via || w["multiplex"] != nil || (pub["multiplex"] != nil) != mux ||
+			!reflect.DeepEqual(w["tls"], map[string]any{"enabled": true, "server_name": "handshake.example"}) {
+			t.Fatalf("profile %q: public=%v transport=%v", tag, pub, w)
+		}
+		if entry.ShadowTLS.UDPOverTCP {
+			if pub["network"] != nil || !reflect.DeepEqual(pub["udp_over_tcp"], map[string]any{"enabled": true, "version": 2.0}) {
+				t.Fatalf("UDP over TCP config: %v", pub)
+			}
+		} else if pub["network"] != "tcp" || pub["udp_over_tcp"] != nil {
+			t.Fatalf("TCP-only config: %v", pub)
+		}
+	}
+	for i, tag := range tags.Servers {
+		checkPair(tag, list[i].Server, nil, !list[i].ShadowTLS.UDPOverTCP)
+	}
+	checkPair(hops[1], list[1].Server, hops[0], false)
+	checkPair(hops[2], list[2].Server, hops[1], false)
+	a, b, c := tags.Servers[0], tags.Servers[1], tags.Servers[2]
+	if !reflect.DeepEqual(byTag["auto"]["outbounds"], []any{a, b, c}) ||
+		!reflect.DeepEqual(byTag["proxy"]["outbounds"], []any{"auto", a, b, c, hops[2], "direct"}) {
+		t.Fatalf("unexpected groups: %v %v", byTag["auto"], byTag["proxy"])
 	}
 }
 

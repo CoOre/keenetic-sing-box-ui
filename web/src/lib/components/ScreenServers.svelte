@@ -202,7 +202,7 @@
             <div class="lrow-main">
               <div class="lrow-title">
                 {labelOf(s)}
-                <span class="seg-tag">{TYPE_LABEL[s.type] ?? s.type}</span>
+                <span class="seg-tag">{s.shadowtls ? "SS + ShadowTLS v3" : TYPE_LABEL[s.type] ?? s.type}</span>
                 {#if s.public_key}<span class="tag" style="color:var(--accent-text)">reality</span>{/if}
                 {#if s.obfs_password}<span class="tag" style="color:var(--accent-text)">obfs</span>{/if}
                 {#if s.sub_id}<span class="tag" title="Сервер из подписки: обновляется автоматически"><Icon name="link" size={11} />{subNames[s.sub_id] ?? "подписка"}</span>{/if}

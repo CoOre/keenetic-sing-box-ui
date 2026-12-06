@@ -21,6 +21,18 @@ func (s *Server) Validate() error {
 	s.PublicKey = strings.TrimSpace(s.PublicKey)
 	s.ShortID = strings.TrimSpace(s.ShortID)
 	s.SNI = strings.TrimSpace(s.SNI)
+	if st := s.ShadowTLS; st != nil {
+		if s.Type != TypeShadowsocks {
+			return errors.New("ShadowTLS v3 доступен только для Shadowsocks")
+		}
+		if st.Password == "" {
+			return errors.New("не указан пароль ShadowTLS")
+		}
+		st.SNI = strings.TrimSpace(st.SNI)
+		if st.SNI == "" {
+			return errors.New("не указано имя сервера TLS (SNI) для ShadowTLS")
+		}
+	}
 
 	if s.Server == "" {
 		return errors.New("не указан адрес сервера")

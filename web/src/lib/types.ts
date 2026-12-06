@@ -114,6 +114,7 @@ export interface Server {
   uuid?: string;
   password?: string;
   method?: string;
+  shadowtls?: { password: string; sni: string; udp_over_tcp?: boolean };
   alter_id?: number;
   flow?: string;
   tls?: boolean;

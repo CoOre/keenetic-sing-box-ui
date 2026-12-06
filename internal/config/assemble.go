@@ -79,7 +79,7 @@ const (
 	// RoleChain is a chain's exit (dialed through its hops via detour): in the
 	// selector only — urltest would rarely pick a multi-hop path anyway.
 	RoleChain
-	// RoleHop is a chain's intermediate clone: in no group, only a detour.
+	// RoleHop is an internal detour, such as a chain hop or ShadowTLS transport.
 	RoleHop
 )
 
@@ -135,7 +135,8 @@ func Assemble(opts AssembleOptions, servers []ProxyOutbound) ([]byte, error) {
 		if tag == "" {
 			continue
 		}
-		if typ, _ := obj["type"].(string); opts.Multiplex && s.Role == RoleServer && share.SupportsMultiplex(typ) {
+		typ, _ := obj["type"].(string)
+		if opts.Multiplex && s.Role == RoleServer && share.SupportsMultiplex(typ) && obj["udp_over_tcp"] == nil {
 			// Collapse many short-lived proxy connections (e.g. Telegram's DC
 			// fan-out) onto a few persistent tunnels, removing the per-connection
 			// TLS handshake through the proxy chain. Server must accept sing-box mux.

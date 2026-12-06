@@ -486,3 +486,22 @@ func TestServerValidate(t *testing.T) {
 		t.Errorf("unknown tuning not defaulted: %+v %v", tu, err)
 	}
 }
+
+func TestValidateShadowTLS(t *testing.T) {
+	s := Server{Type: TypeShadowsocks, Server: "127.0.0.1", ServerPort: 443, Method: "aes-128-gcm", Password: "inner"}
+	s.ShadowTLS = &ShadowTLS{Password: " outer ", SNI: "  cover.example  "}
+	if err := s.Validate(); err != nil || s.ShadowTLS.SNI != "cover.example" || s.ShadowTLS.Password != " outer " {
+		t.Fatalf("valid wrapper: %+v, %v", s.ShadowTLS, err)
+	}
+	for _, tc := range []struct{ typ, password, sni string }{
+		{TypeShadowsocks, "", "cover.example"},
+		{TypeShadowsocks, "outer", "  "},
+		{TypeTrojan, "outer", "cover.example"},
+	} {
+		s.Type = tc.typ
+		s.ShadowTLS = &ShadowTLS{Password: tc.password, SNI: tc.sni}
+		if err := s.Validate(); err == nil {
+			t.Errorf("accepted invalid wrapper: %+v", tc)
+		}
+	}
+}
