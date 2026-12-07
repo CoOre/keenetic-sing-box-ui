@@ -2,6 +2,14 @@
 
 Генерируется из коммитов скриптом `scripts/changelog.sh` (`make changelog`).
 
+## [v0.1.13] — 2026-12-07
+
+### Новое
+
+- **servers:** добавить ShadowTLS v3 для Shadowsocks ([0d62fcf](https://github.com/CoOre/keenetic-sing-box-ui/commit/0d62fcf))
+
+**Полный список изменений:** [v0.1.12...v0.1.13](https://github.com/CoOre/keenetic-sing-box-ui/compare/v0.1.12...v0.1.13)
+
 ## [v0.1.12] — 2026-12-02
 
 ### Новое
